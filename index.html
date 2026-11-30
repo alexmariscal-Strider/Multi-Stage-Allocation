@@ -1965,7 +1965,7 @@ function renderTopTelemetry(month, wd, apps, ptoCe, ptoPfa, hypoFactors, activeC
             </div>
         </div>
         <div class="telemetry-card theme-ev">
-            <div class="telemetry-hdr"><span>CE Eval Utilization (Fluid)</span><span>${fmt(evDem)} / ${fmt(evCap)}</span></div>
+            <div class="telemetry-hdr"><span>CE EVAL UTILIZATION</span><span>${fmt(evDem)} / ${fmt(evCap)}</span></div>
             <div class="telemetry-main"><span class="telemetry-val" style="color:${evColor};">${ceEvUtil.toFixed(1)}%</span><span class="telemetry-sub">Target 85–89%</span></div>
             <div class="telemetry-bars-wrap">
                 <div class="telemetry-bar-row"><span style="width:42px;">Load</span><div class="telemetry-bar-bg"><div class="telemetry-bar-fill" style="width:${Math.min(100, ceEvUtil)}%; background:${evColor};"></div></div><span>${evCap - evDem >= 0 ? '+' + fmt(evCap - evDem) : fmt(evCap - evDem)}</span></div>
