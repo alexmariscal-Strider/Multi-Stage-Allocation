@@ -561,7 +561,7 @@ input[type="text"] { text-align: left; padding: 4px 8px; }
             <button class="btn-action" style="background:#475569; padding: 6px 16px; font-size: 10px;" onclick="toggleModal('summary-modal')">CLOSE</button>
         </div>
         <div style="color: #cbd5e1; font-size: 12.5px; line-height: 1.6;">
-            <p style="margin-bottom: 12px;"><strong style="color: #93c5fd;">Dynamic Time-Flexing (Fluid Time):</strong> Clinical capacity is governed by Total Clinical Hours (<strong>30 min</strong> per PS, <strong>60 min</strong> per Eval). When the stateless global PFA pool absorbs a Phone Screen, 30 minutes of clinical time is dynamically refunded to licensed CEs to reinvest into Clinical Evaluation capacity.</p>
+            <p style="margin-bottom: 12px;"><strong style="color: #93c5fd;">Strict Per-Month Rigid Quotas (PS/d &amp; EV/d):</strong> Clinician capacity is governed strictly by per-month daily Phone Screen (<code>PS/d</code>) and Evaluation (<code>EV/d</code>) quotas multiplied by net working days after scheduled and hypothetical PTO—reconciling KPI cards, Unified Funnel, and Weekly Provider tables 1:1.</p>
             <p style="margin-bottom: 12px;"><strong style="color: #c4b5fd;">Per-Month Funnel Conversion Stamps:</strong> Adjusting any conversion rate in the Unified Arbitrage Funnel stamps those rates to the active month (<code>📌 MONTH STAMP</code>) without distorting other months, and feeds downstream <code>M-1 / M-2 / M-3</code> carryover cohorts.</p>
             <p style="margin-bottom: 12px;"><strong style="color: #86efac;">Capacity Potential & Marketing Headroom:</strong> The right-hand column displays your roster's true physical slot ceiling across stages, translating the tighter stage bottleneck into exact additional Accepted Apps Marketing can send.</p>
             <p style="margin-bottom: 0;"><strong style="color: #fcd34d;">Cohort Actuals Calibrator:</strong> Lock historical enrollment actuals per month (<code>🔒 ACTUALS</code>) and sync rolling-average timing shape—or full empirical yield + shape—for forward projections.</p>
@@ -1422,10 +1422,10 @@ function getMonthEvMetrics(mName) {
     const evComp = evDem * (r.evCompRate / 100);
     const yieldEnroll = evComp * (r.enrollRate / 100);
 
-    // Physical capacity for that month (Dynamic Fluid Time)
+    // Physical capacity for that month (Strict Per-Month Rigid Daily Quotas)
     const wd = parseFloat(ldg.wd) || 21;
     const hypoFactors = getRoleNetDayFactors(mName, wd);
-    let pfaPsCap = 0, ceStrictPsCap = 0, ceStrictEvCap = 0, ceTotalHours = 0;
+    let pfaPsCap = 0, ceStrictPsCap = 0, ceStrictEvCap = 0;
     Object.keys(ROSTER).forEach(n => {
         const p = ROSTER[n];
         const pto = parseFloat(p.pto[mName]) || 0;
@@ -1439,17 +1439,12 @@ function getMonthEvMetrics(mName) {
             const net = rawNet * hypoFactors.ceScale;
             ceStrictPsCap += net * qPs;
             ceStrictEvCap += net * qEv;
-            ceTotalHours += net * (qPs * PS_HANDLE + qEv * EV_HANDLE);
         }
     });
 
-    const actualPfaPs = Math.min(psDem, pfaPsCap);
-    const remCePsDem = Math.max(0, psDem - actualPfaPs);
-    const fluidEvCap = Math.max(0, ceTotalHours - (remCePsDem * PS_HANDLE)) / EV_HANDLE;
-
     return {
         apps, psDem, psComp, scrIn, evDem, evComp, yield: yieldEnroll,
-        pfaPsCap, ceStrictPsCap, ceStrictEvCap, ceTotalHours, fluidEvCap,
+        pfaPsCap, ceStrictPsCap, ceStrictEvCap, evCap: ceStrictEvCap,
         rates: r, wd
     };
 }
@@ -1672,12 +1667,12 @@ function recalculateDashboardMetrics() {
 
     document.getElementById('final-enroll-lock-badge').style.display = (activeDemandMode === 'cohort' && savedActuals) ? 'inline-block' : 'none';
 
-    // 2. Roster Supply & Dynamic Fluid-Time Arbitrage
+    // 2. Roster Supply (Strict Per-Month Rigid Daily Quotas)
     const hypoFactors = getRoleNetDayFactors(activeMonth, wd);
-    let totalPfaPsCap = 0, totalCeStrictPsCap = 0, totalCeStrictEvCap = 0, totalCeTotalHours = 0;
+    let totalPfaPsCap = 0, totalCeStrictPsCap = 0, totalCeStrictEvCap = 0;
     let totalPtoCe = 0, totalPtoPfa = 0, producingCeCount = 0, activePfaCount = 0;
     const stateAlloc = {};
-    MASTER_STATES.forEach(s => { stateAlloc[s] = { ceHours: 0, strictPs: 0, strictEv: 0, providers: 0 }; });
+    MASTER_STATES.forEach(s => { stateAlloc[s] = { strictPs: 0, strictEv: 0, providers: 0 }; });
 
     Object.keys(ROSTER).forEach(n => {
         const p = ROSTER[n];
@@ -1696,17 +1691,14 @@ function recalculateDashboardMetrics() {
             const net = rawNet * hypoFactors.ceScale;
             const myPsCap = net * qPs;
             const myEvCap = net * qEv;
-            const myHours = net * (qPs * PS_HANDLE + qEv * EV_HANDLE);
             totalCeStrictPsCap += myPsCap;
             totalCeStrictEvCap += myEvCap;
-            totalCeTotalHours += myHours;
             if (qEv > 0 || qPs > 0) producingCeCount++;
 
             const activeSts = MASTER_STATES.filter(s => p.mix[activeMonth] && p.mix[activeMonth][s]);
             if (activeSts.length > 0) {
                 const share = 1 / activeSts.length;
                 activeSts.forEach(s => {
-                    stateAlloc[s].ceHours += myHours * share;
                     stateAlloc[s].strictPs += myPsCap * share;
                     stateAlloc[s].strictEv += myEvCap * share;
                     stateAlloc[s].providers += 1;
@@ -1721,15 +1713,15 @@ function recalculateDashboardMetrics() {
     const effPfaSharePct = d_psSched > 0 ? (pfaPsAbsorbed / d_psSched) * 100 : 0;
     document.getElementById('disp-eff-pfa-share').innerText = Math.round(effPfaSharePct);
 
-    // Dynamic Fluid Time Reinvestment: CE clinical hours minus residual CE PS hours -> Evaluation capacity
-    const fluidEvCap = Math.max(0, totalCeTotalHours - (remCePsDem * PS_HANDLE)) / EV_HANDLE;
+    // Strict Per-Month Rigid Quota Capacities (1:1 with Weekly Available Capacity table)
+    const ceEvCap = totalCeStrictEvCap;
     const totalSysPsCap = totalPfaPsCap + totalCeStrictPsCap;
 
     // 3. Capacity Potential Column & Marketing Spend Headroom
     const cap_psSched = totalSysPsCap;
     const cap_psComp = cap_psSched * (r.psCompRate / 100);
     const cap_scrIn = cap_psComp * (r.screenInRate / 100);
-    const cap_evSched = fluidEvCap;
+    const cap_evSched = ceEvCap;
     const cap_evComp = cap_evSched * (r.evCompRate / 100);
     const cap_enroll = activeDemandMode === 'cohort'
         ? (enM3 + enM2 + enM1 + Math.max(enM0, (cap_evComp * (r.enrollRate / 100)) * ((FUNNEL.enSplitM0 || 5) / ((FUNNEL.enSplitM0 || 5) + (FUNNEL.enSplitM1 || 22) + (FUNNEL.enSplitM2 || 4.8) + (FUNNEL.enSplitM3 || 1)))))
@@ -1737,7 +1729,7 @@ function recalculateDashboardMetrics() {
 
     const globalAppToEv = (r.appToPsRate / 100) * (r.psCompRate / 100) * (r.screenInRate / 100) * (r.evSchedRate / 100);
     const mktPsCeiling = (r.appToPsRate > 0) ? (totalSysPsCap / (r.appToPsRate / 100)) : 0;
-    const mktEvCeiling = (globalAppToEv > 0) ? (fluidEvCap / globalAppToEv) : 0;
+    const mktEvCeiling = (globalAppToEv > 0) ? (ceEvCap / globalAppToEv) : 0;
     const mktCeiling = Math.min(mktPsCeiling, mktEvCeiling);
     const mktHeadroom = mktCeiling - d_apps;
     const mktBottleneck = mktPsCeiling <= mktEvCeiling ? 'Phone Screens' : 'Clinical Evals';
@@ -1775,8 +1767,8 @@ function recalculateDashboardMetrics() {
     if (showCohort) {
         const m1EvPart = m1.evDem * evM1Split;
         const m0EvPart = m0.evDem * evM0Split;
-        const m1CapPart = m1.fluidEvCap * evM1Split;
-        const m0CapPart = fluidEvCap * evM0Split;
+        const m1CapPart = m1.ceStrictEvCap * evM1Split;
+        const m0CapPart = ceEvCap * evM0Split;
         setTxt('lbl-ev-title-m1', `↳ Carryover (${Math.round(evM1Split * 100)}% of ${m1Name.split('_')[0]})`);
         setTxt('tbl-dem-ev-m1', fmt(m1EvPart));
         setTxt('tbl-pot-ev-m1', fmt(m1CapPart));
@@ -1844,7 +1836,7 @@ function recalculateDashboardMetrics() {
             stEvDem = (m1StEv * evM1Split) + (m0StEv * evM0Split);
         }
 
-        const alloc = stateAlloc[s] || { ceHours: 0, strictPs: 0, strictEv: 0, providers: 0 };
+        const alloc = stateAlloc[s] || { strictPs: 0, strictEv: 0, providers: 0 };
         const psOverflow = Math.max(0, stPsDem - alloc.strictPs);
         return { state: s, apps: stApps, ovRate, psDem: stPsDem, evDem: stEvDem, alloc, psOverflow };
     });
@@ -1863,8 +1855,8 @@ function recalculateDashboardMetrics() {
         const psCov = remCePs > 0 ? (cePsCap / remCePs) * 100 : (cePsCap > 0 ? 100 : 100);
         const psBal = cePsCap - remCePs;
 
-        // Fluid time evaluation capacity for this state after residual CE PS hours
-        const evCap = Math.max(0, d.alloc.ceHours - (remCePs * PS_HANDLE)) / EV_HANDLE;
+        // Strict rigid quota Evaluation capacity allocated to this state
+        const evCap = d.alloc.strictEv;
         const evCov = d.evDem > 0 ? (evCap / d.evDem) * 100 : (evCap > 0 ? 100 : 100);
         const evBal = evCap - d.evDem;
         const isOverflow = d.psOverflow > 0.5;
@@ -1895,12 +1887,12 @@ function recalculateDashboardMetrics() {
 
     // 6. Render Telemetry Strip, Insight Banner, Cohort Waterfall & Conversion Trend
     const sysPsUtil = totalSysPsCap > 0 ? (d_psSched / totalSysPsCap) * 100 : 0;
-    const ceEvUtil = fluidEvCap > 0 ? (d_evDem / fluidEvCap) * 100 : 0;
+    const ceEvUtil = ceEvCap > 0 ? (d_evDem / ceEvCap) * 100 : 0;
     const pfaUtil = totalPfaPsCap > 0 ? (pfaPsAbsorbed / totalPfaPsCap) * 100 : 0;
     const cePsUtil = totalCeStrictPsCap > 0 ? (remCePsDem / totalCeStrictPsCap) * 100 : 0;
 
-    renderTopTelemetry(activeMonth, wd, d_apps, totalPtoCe, totalPtoPfa, hypoFactors, producingCeCount, activePfaCount, sysPsUtil, pfaUtil, cePsUtil, ceEvUtil, d_psSched, totalSysPsCap, totalPfaPsCap, totalCeStrictPsCap, d_evDem, fluidEvCap);
-    renderExecutiveInsight(activeMonth, d_apps, d_psSched, totalSysPsCap, d_evDem, fluidEvCap, sysPsUtil, ceEvUtil, effPfaSharePct, mktHeadroom, mktBottleneck, pfaPoolDeployed, pfaDirectivesList);
+    renderTopTelemetry(activeMonth, wd, d_apps, totalPtoCe, totalPtoPfa, hypoFactors, producingCeCount, activePfaCount, sysPsUtil, pfaUtil, cePsUtil, ceEvUtil, d_psSched, totalSysPsCap, totalPfaPsCap, totalCeStrictPsCap, d_evDem, ceEvCap);
+    renderExecutiveInsight(activeMonth, d_apps, d_psSched, totalSysPsCap, d_evDem, ceEvCap, sysPsUtil, ceEvUtil, effPfaSharePct, mktHeadroom, mktBottleneck, pfaPoolDeployed, pfaDirectivesList);
     renderConversionTrendCard();
     renderCohortWaterfall(showCohort, activeMonth, m0, m1Name, m1, m2Name, m2, m3Name, m3, [enM0, enM1, enM2, enM3], evM0Split, evM1Split);
     renderStaffingModeler();
@@ -1965,10 +1957,10 @@ function renderTopTelemetry(month, wd, apps, ptoCe, ptoPfa, hypoFactors, activeC
             </div>
         </div>
         <div class="telemetry-card theme-ev">
-            <div class="telemetry-hdr"><span>CE EVAL UTILIZATION</span><span>${fmt(evDem)} / ${fmt(evCap)}</span></div>
+            <div class="telemetry-hdr"><span>CE Eval Utilization</span><span>${fmt(evDem)} / ${fmt(evCap)} Evals</span></div>
             <div class="telemetry-main"><span class="telemetry-val" style="color:${evColor};">${ceEvUtil.toFixed(1)}%</span><span class="telemetry-sub">Target 85–89%</span></div>
             <div class="telemetry-bars-wrap">
-                <div class="telemetry-bar-row"><span style="width:42px;">Load</span><div class="telemetry-bar-bg"><div class="telemetry-bar-fill" style="width:${Math.min(100, ceEvUtil)}%; background:${evColor};"></div></div><span>${evCap - evDem >= 0 ? '+' + fmt(evCap - evDem) : fmt(evCap - evDem)}</span></div>
+                <div class="telemetry-bar-row"><span style="width:76px;">Available Slots</span><div class="telemetry-bar-bg"><div class="telemetry-bar-fill" style="width:${Math.min(100, ceEvUtil)}%; background:${evColor};"></div></div><span style="min-width:52px; text-align:right;">${evCap - evDem >= 0 ? '+' + fmt(evCap - evDem) : fmt(evCap - evDem)} EVs</span></div>
             </div>
         </div>`;
 }
@@ -2108,8 +2100,8 @@ function renderExecutiveInsight(month, apps, psDem, psCap, evDem, evCap, sysPsUt
 
     banner.innerHTML = `
         <h3>🧠 Executive WFM Arbitrage Diagnosis — ${month.split('_')[0]}</h3>
-        <p>• <strong>Clinical Evaluations:</strong> ${evStatus} — ${fmt(evDem)} Eval demand vs. ${fmt(evCap)} dynamic fluid-time Eval slots.</p>
-        <p>• <strong>Front-Door Intake:</strong> ${psStatus} — Global PFA pool is absorbing <strong>${effPfaPct.toFixed(0)}%</strong> of ${fmt(psDem)} Phone Screens, refunding freed clinical hours directly into CE Evaluations.</p>
+        <p>• <strong>Clinical Evaluations:</strong> ${evStatus} — ${fmt(evDem)} Eval demand vs. ${fmt(evCap)} strict quota Eval slots.</p>
+        <p>• <strong>Front-Door Intake:</strong> ${psStatus} — Global PFA pool is absorbing <strong>${effPfaPct.toFixed(0)}%</strong> of ${fmt(psDem)} Phone Screens, protecting licensed CEs from front-door PS overflow.</p>
         <p>• <strong>Need-Based PFA Directives (Pool Deployed: ${fmt(pfaPoolDeployed)} PS):</strong> ${directivePills}</p>
         <p>• <strong>Marketing Spend Headroom:</strong> ${headroomTxt}</p>`;
 }
@@ -3044,25 +3036,24 @@ function exportMatrixToClipboard() {
 function scoreMatrixState(mixMap, activeMonth) {
     const wd = LEDGER[activeMonth].wd || 21;
     const hypoFactors = getRoleNetDayFactors(activeMonth, wd);
-    const allocH = {};
-    MASTER_STATES.forEach(s => allocH[s] = 0);
+    const allocEv = {};
+    MASTER_STATES.forEach(s => allocEv[s] = 0);
     Object.keys(ROSTER).forEach(n => {
         const p = ROSTER[n];
         if (p.role === 'PFA') return;
         const net = Math.max(0, wd - (parseFloat(p.pto[activeMonth]) || 0)) * hypoFactors.ceScale;
-        const h = net * ((parseFloat(p.qPs[activeMonth]) || 0) * PS_HANDLE + (parseFloat(p.qEv[activeMonth]) || 0) * EV_HANDLE);
+        const ev = net * (parseFloat(p.qEv[activeMonth]) || 0);
         const sts = MASTER_STATES.filter(s => mixMap[n] && mixMap[n][s]);
         if (sts.length > 0) {
-            const share = h / sts.length;
-            sts.forEach(s => allocH[s] += share);
+            const share = ev / sts.length;
+            sts.forEach(s => allocEv[s] += share);
         }
     });
     let penalty = 0;
     MASTER_STATES.forEach(s => {
         const m = stateMetricsCache[s];
         if (!m || m.evDem <= 0) return;
-        const evCap = Math.max(0, allocH[s] - (m.remCePs * PS_HANDLE)) / EV_HANDLE;
-        const cov = evCap / m.evDem;
+        const cov = allocEv[s] / m.evDem;
         if (cov < 0.90) penalty += Math.pow((0.90 - cov) * 100, 2);
     });
     return penalty;
