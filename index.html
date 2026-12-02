@@ -492,7 +492,10 @@ input[type="text"] { text-align: left; padding: 4px 8px; }
     <!-- ROLLING CAPACITY & ROLE LEDGER -->
     <div class="panel full-width">
         <h2 style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-            <span>Rolling Capacity & Role Ledger</span>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>Rolling Capacity & Role Ledger</span>
+                <span id="ledger-role-counts" style="display: inline-flex; gap: 6px; font-size: 9px; font-weight: 700; text-transform: none;"></span>
+            </div>
             <button class="btn-action" id="btn-sync-pto" style="background: #0284c7; padding: 4px 10px; font-size: 9px;" onclick="syncPtoFromSheet()" title="Pull scheduled PTO directly from Google Sheets">🔄 SYNC PTO</button>
         </h2>
         <div style="display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 10px 14px; border-radius: 6px; border: 1px solid #374151; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
@@ -506,7 +509,7 @@ input[type="text"] { text-align: left; padding: 4px 8px; }
                 </select>
                 <button class="btn-action" onclick="addNewClinicianToRoster()">Provision Seat</button>
             </div>
-            <div style="font-size: 9.5px; color: #94a3b8;">Click any monthly <strong>PTO</strong> cell to distribute PTO across specific calendar weeks.</div>
+            <div style="font-size: 9.5px; color: #94a3b8;">New seats start with quotas from the <strong>active month forward</strong> (0 in past months). Click any <strong>PTO</strong> cell to edit weekly distribution.</div>
         </div>
         <div style="overflow-x: auto; width: 100%; max-height: 420px; overflow-y: auto;">
             <table id="pto-ledger-table" class="hover-row-trace">
@@ -1074,8 +1077,8 @@ function buildFactoryDefaults() {
     seedRoster.forEach(p => {
         const qPs = {}, qEv = {}, pto = {}, pto_weekly = {}, mix = {};
         ACTIVE_TIMELINE.forEach(m => {
-            qPs[m] = p.role === 'PFA' ? 12 : (p.role === 'LEAD' ? 1 : 3);
-            qEv[m] = p.role === 'PFA' ? 0 : (p.role === 'LEAD' ? 3 : 4);
+            qPs[m] = p.role === 'PFA' ? 12 : (p.role === 'LEAD' ? 3 : 4);
+            qEv[m] = p.role === 'PFA' ? 0 : 3;
             pto[m] = 0;
             pto_weekly[m] = [0, 0, 0, 0, 0];
             mix[m] = {};
@@ -1177,12 +1180,12 @@ function normalizeStateIntegrity() {
 
         ACTIVE_TIMELINE.forEach(m => {
             if (r.qPs[m] === undefined || r.qPs[m] === null || isNaN(parseFloat(r.qPs[m]))) {
-                r.qPs[m] = r.role === 'PFA' ? 12 : (r.role === 'LEAD' ? 1 : 3);
+                r.qPs[m] = r.role === 'PFA' ? 12 : (r.role === 'LEAD' ? 3 : 4);
             } else {
                 r.qPs[m] = parseFloat(r.qPs[m]);
             }
             if (r.qEv[m] === undefined || r.qEv[m] === null || isNaN(parseFloat(r.qEv[m]))) {
-                r.qEv[m] = r.role === 'PFA' ? 0 : (r.role === 'LEAD' ? 3 : 4);
+                r.qEv[m] = r.role === 'PFA' ? 0 : 3;
             } else {
                 r.qEv[m] = parseFloat(r.qEv[m]);
             }
@@ -2194,8 +2197,8 @@ function renderStaffingModeler() {
             }
         });
 
-        const avgCeEvCap = ceCount > 0 ? (totCeEvCap / ceCount) : (wd * 4);
-        const avgCePsCap = ceCount > 0 ? (totCePsCap / ceCount) : (wd * 3);
+        const avgCeEvCap = ceCount > 0 ? (totCeEvCap / ceCount) : (wd * 3);
+        const avgCePsCap = ceCount > 0 ? (totCePsCap / ceCount) : (wd * 4);
         const avgPfaCap = pfaCount > 0 ? (totPfaCap / pfaCount) : (wd * pfaDailyQ);
 
         let evDem = metrics.evDem;
@@ -2211,8 +2214,7 @@ function renderStaffingModeler() {
 
         const remPsAfterPfa = Math.max(0, metrics.psDem - (pfaCount * avgPfaCap));
         const reqCeEv = avgCeEvCap > 0 ? evDem / (avgCeEvCap * targetCeUtil) : 0;
-        const reqCePs = avgCePsCap > 0 ? remPsAfterPfa / (avgCePsCap * targetCeUtil) : 0;
-        const reqCe = Math.max(reqCeEv, reqCePs);
+        const reqCe = reqCeEv;
         const ceDelta = reqCe - ceCount;
         const nonProdCe = Math.max(0, totalRosterCe - ceCount);
 
@@ -2459,28 +2461,37 @@ function toggleMatrixState(name, state) {
 
 function renderCeProfileManager() {
     const activeMonth = ACTIVE_TIMELINE[activeMonthIdx];
-    const ces = getOrderedRosterNames(p => p.role !== 'PFA');
-    document.getElementById('ce-controls').innerHTML = ces.map((n, idx) => {
-        const p = ROSTER[n];
-        const escN = n.replace(/'/g, "\\'");
-        const activeSts = MASTER_STATES.filter(s => p.mix[activeMonth] && p.mix[activeMonth][s]);
-        const pills = activeSts.length > 0
-            ? activeSts.map(s => `<span class="state-pill-toggle state-on" title="Click to unassign ${s} for ${formatShortMonthTab(activeMonth)}" onclick="toggleMatrixState('${escN}', '${s}')">${s}</span>`).join('')
-            : `<span style="font-size:8.5px; color:#64748b; font-style:italic;">No active states assigned</span>`;
-        return `<div class="ce-row">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:4px;">
-                <div style="display:flex; align-items:center; gap:4px; min-width:0;">
-                    <span style="display:inline-flex; gap:2px; flex-shrink:0;">
-                        <button class="btn-action" style="padding:0px 4px; font-size:8px; background:#1e293b; border:1px solid #334155;" ${idx === 0 ? 'disabled' : ''} onclick="moveClinicianOrder('${escN}', -1, false)" title="Move Up">▲</button>
-                        <button class="btn-action" style="padding:0px 4px; font-size:8px; background:#1e293b; border:1px solid #334155;" ${idx === ces.length - 1 ? 'disabled' : ''} onclick="moveClinicianOrder('${escN}', 1, false)" title="Move Down">▼</button>
-                    </span>
-                    <strong style="color:#f8fafc; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${n} <span style="font-size:8.5px; color:#94a3b8; font-weight:normal;">(${p.role})</span></strong>
+    const groups = [
+        { key: 'LEAD', label: '⭐ LEAD CEs' },
+        { key: 'CE', label: '📋 STANDARD CEs' }
+    ];
+    let html = '';
+    groups.forEach(g => {
+        const members = getOrderedRosterNames(p => p.role === g.key);
+        html += `<div style="background:#1e293b; color:#94a3b8; font-size:9px; font-weight:700; padding:4px 6px; border-radius:4px; margin-bottom:6px; border:1px solid #334155;">${g.label} (${members.length})</div>`;
+        html += members.map((n, idx) => {
+            const p = ROSTER[n];
+            const escN = n.replace(/'/g, "\\'");
+            const activeSts = MASTER_STATES.filter(s => p.mix[activeMonth] && p.mix[activeMonth][s]);
+            const pills = activeSts.length > 0
+                ? activeSts.map(s => `<span class="state-pill-toggle state-on" title="Click to unassign ${s} for ${formatShortMonthTab(activeMonth)}" onclick="toggleMatrixState('${escN}', '${s}')">${s}</span>`).join('')
+                : `<span style="font-size:8.5px; color:#64748b; font-style:italic;">No active states assigned</span>`;
+            return `<div class="ce-row">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:4px;">
+                    <div style="display:flex; align-items:center; gap:4px; min-width:0;">
+                        <span style="display:inline-flex; gap:2px; flex-shrink:0;">
+                            <button class="btn-action" style="padding:0px 4px; font-size:8px; background:#1e293b; border:1px solid #334155;" ${idx === 0 ? 'disabled' : ''} onclick="moveClinicianOrder('${escN}', -1, true)" title="Move Up">▲</button>
+                            <button class="btn-action" style="padding:0px 4px; font-size:8px; background:#1e293b; border:1px solid #334155;" ${idx === members.length - 1 ? 'disabled' : ''} onclick="moveClinicianOrder('${escN}', 1, true)" title="Move Down">▼</button>
+                        </span>
+                        <strong style="color:#f8fafc; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${n} <span style="font-size:8.5px; color:#94a3b8; font-weight:normal;">(${p.role})</span></strong>
+                    </div>
+                    <span style="font-size:8.5px; color:#93c5fd; white-space:nowrap;" title="${p.licensedStates.length} legally licensed states">${activeSts.length} Assigned <span style="color:#64748b;">· ${p.licensedStates.length} Lic</span></span>
                 </div>
-                <span style="font-size:8.5px; color:#93c5fd; white-space:nowrap;" title="${p.licensedStates.length} legally licensed states">${activeSts.length} Assigned <span style="color:#64748b;">· ${p.licensedStates.length} Lic</span></span>
-            </div>
-            <div style="display:flex; flex-wrap:wrap;">${pills}</div>
-        </div>`;
-    }).join('');
+                <div style="display:flex; flex-wrap:wrap;">${pills}</div>
+            </div>`;
+        }).join('');
+    });
+    document.getElementById('ce-controls').innerHTML = html;
 }
 
 function addAllStatesToAllProviders() {
@@ -3120,6 +3131,17 @@ function undoOptimization() {
    ROLLING CAPACITY & ROLE LEDGER + WEEKLY PTO MODAL
    ============================================================================ */
 function renderPtoLedger() {
+    const leadCount = getOrderedRosterNames(p => p.role === 'LEAD').length;
+    const ceCount = getOrderedRosterNames(p => p.role === 'CE').length;
+    const pfaCount = getOrderedRosterNames(p => p.role === 'PFA').length;
+    const countsEl = document.getElementById('ledger-role-counts');
+    if (countsEl) {
+        countsEl.innerHTML = `
+            <span style="background:rgba(139,92,246,0.16); color:#c4b5fd; border:1px solid rgba(139,92,246,0.35); padding:2px 7px; border-radius:4px;">Leads: ${leadCount}</span>
+            <span style="background:rgba(59,130,246,0.16); color:#93c5fd; border:1px solid rgba(59,130,246,0.35); padding:2px 7px; border-radius:4px;">Standard CEs: ${ceCount}</span>
+            <span style="background:rgba(16,185,129,0.16); color:#86efac; border:1px solid rgba(16,185,129,0.35); padding:2px 7px; border-radius:4px;">PFAs: ${pfaCount}</span>`;
+    }
+
     document.getElementById('pto-ledger-head').innerHTML = `<tr>
         <th style="position:sticky; left:0; z-index:12; background:#1f2937; min-width:190px;">Clinician (Order / Remove)</th>
         <th>Role</th>
@@ -3132,9 +3154,9 @@ function renderPtoLedger() {
     </tr>`;
 
     const groups = [
-        { key: 'LEAD', label: '⭐ LEAD CLINICAL EVALUATORS' },
-        { key: 'CE', label: '📋 STANDARD CLINICAL EVALUATORS' },
-        { key: 'PFA', label: '🤖 PATIENT FACILITATION ASSOCIATES (PFA)' }
+        { key: 'LEAD', label: '⭐ LEAD CLINICAL EVALUATORS', unit: 'Leads', badgeColor: '#c4b5fd', badgeBg: 'rgba(139,92,246,0.18)' },
+        { key: 'CE', label: '📋 STANDARD CLINICAL EVALUATORS', unit: 'Standard CEs', badgeColor: '#93c5fd', badgeBg: 'rgba(59,130,246,0.18)' },
+        { key: 'PFA', label: '🤖 PATIENT FACILITATION ASSOCIATES (PFA)', unit: 'PFAs', badgeColor: '#86efac', badgeBg: 'rgba(16,185,129,0.18)' }
     ];
 
     let bodyHtml = '';
@@ -3142,7 +3164,12 @@ function renderPtoLedger() {
         const members = getOrderedRosterNames(p => p.role === g.key);
         const isCol = !!collapsedGroups[g.key];
         bodyHtml += `<tr class="group-header" onclick="collapsedGroups['${g.key}']=!collapsedGroups['${g.key}']; renderPtoLedger();">
-            <td colspan="${2 + ACTIVE_TIMELINE.length * 3}">${isCol ? '▶' : '▼'} ${g.label} (${members.length})</td>
+            <td colspan="${2 + ACTIVE_TIMELINE.length * 3}">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span>${isCol ? '▶' : '▼'} ${g.label}</span>
+                    <span style="background:${g.badgeBg}; color:${g.badgeColor}; border:1px solid ${g.badgeColor}55; padding:1px 7px; border-radius:4px; font-size:9px; font-weight:800;">${members.length} ${g.unit}</span>
+                </div>
+            </td>
         </tr>`;
         if (!isCol) {
             members.forEach((n, idx) => {
@@ -3208,8 +3235,8 @@ function updateRosterCell(name, month, field, val) {
         ACTIVE_TIMELINE.forEach(m => {
             if (ROSTER[name][field][m] === undefined || ROSTER[name][field][m] === null) {
                 ROSTER[name][field][m] = field === 'qPs'
-                    ? (ROSTER[name].role === 'PFA' ? 12 : (ROSTER[name].role === 'LEAD' ? 1 : 3))
-                    : (ROSTER[name].role === 'PFA' ? 0 : (ROSTER[name].role === 'LEAD' ? 3 : 4));
+                    ? (ROSTER[name].role === 'PFA' ? 12 : (ROSTER[name].role === 'LEAD' ? 3 : 4))
+                    : (ROSTER[name].role === 'PFA' ? 0 : 3);
             }
         });
     }
@@ -3231,13 +3258,16 @@ function addNewClinicianToRoster() {
 
     const qPs = {}, qEv = {}, pto = {}, pto_weekly = {}, mix = {};
     const defaultStates = role === 'PFA' ? [] : ["NY","NJ","PA","FL","TX"];
-    ACTIVE_TIMELINE.forEach(m => {
-        qPs[m] = role === 'PFA' ? 12 : (role === 'LEAD' ? 1 : 3);
-        qEv[m] = role === 'PFA' ? 0 : (role === 'LEAD' ? 3 : 4);
+    ACTIVE_TIMELINE.forEach((m, idx) => {
+        const isPast = idx < activeMonthIdx;
+        qPs[m] = isPast ? 0 : (role === 'PFA' ? 12 : (role === 'LEAD' ? 3 : 4));
+        qEv[m] = isPast ? 0 : (role === 'PFA' ? 0 : 3);
         pto[m] = 0;
         pto_weekly[m] = [0, 0, 0, 0, 0];
         mix[m] = {};
-        defaultStates.forEach(s => { mix[m][s] = true; });
+        if (!isPast) {
+            defaultStates.forEach(s => { mix[m][s] = true; });
+        }
     });
     const nextOrder = Object.values(ROSTER).reduce((mx, p) => Math.max(mx, typeof p.order === 'number' ? p.order : -1), -1) + 1;
     ROSTER[name] = { role, order: nextOrder, licensedStates: [...defaultStates], states: [...defaultStates], qPs, qEv, pto, pto_weekly, mix };
@@ -3529,8 +3559,8 @@ function addNewSpecificMonth() {
     const clonedConv = Object.assign({}, (LEDGER[lastM] && LEDGER[lastM].conv) || {});
     LEDGER[name] = { wd: 21, apps: clonedApps, conv: clonedConv };
     Object.values(ROSTER).forEach(p => {
-        p.qPs[name] = p.qPs[lastM] !== undefined ? p.qPs[lastM] : (p.role === 'PFA' ? 12 : 3);
-        p.qEv[name] = p.qEv[lastM] !== undefined ? p.qEv[lastM] : (p.role === 'PFA' ? 0 : 4);
+        p.qPs[name] = p.qPs[lastM] !== undefined ? p.qPs[lastM] : (p.role === 'PFA' ? 12 : (p.role === 'LEAD' ? 3 : 4));
+        p.qEv[name] = p.qEv[lastM] !== undefined ? p.qEv[lastM] : (p.role === 'PFA' ? 0 : 3);
         p.pto[name] = 0;
         p.pto_weekly[name] = [0,0,0,0,0];
         p.mix[name] = Object.assign({}, p.mix[lastM] || {});
