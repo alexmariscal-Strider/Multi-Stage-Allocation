@@ -305,7 +305,8 @@ input[type="text"] { text-align: left; padding: 4px 8px; }
                 <div style="font-size:10.5px; color:#cbd5e1; line-height:1.65;">
                     <div>• Eval Pipeline Demand: <strong id="staff-ce-demand" style="color:#f8fafc;">-</strong></div>
                     <div>• Avg Known Capacity / CE: <strong id="staff-ce-avg-cap" style="color:#f8fafc;">-</strong> <span style="font-size:8px; color:#64748b;">(net PTO & days)</span></div>
-                    <div>• Required Headcount: <strong id="staff-ce-req" style="color:#93c5fd;">-</strong> FTEs</div>
+                    <div>• Eval-Only Need (87%): <strong id="staff-ce-req" style="color:#93c5fd;">-</strong> FTEs <span id="staff-ce-ev-util-tag" style="font-size:8.5px; color:#64748b;"></span></div>
+                    <div>• Combined PS+Eval Need: <strong id="staff-ce-req-comb" style="color:#c4b5fd;">-</strong> FTEs <span id="staff-ce-ps-util-tag" style="font-size:8.5px; color:#64748b;"></span></div>
                     <div>• Active Staff On-Seat: <strong id="staff-ce-act" style="color:#f8fafc;">-</strong> CEs</div>
                 </div>
                 <div style="margin-top:8px; padding-top:6px; border-top:1px dashed #334155; font-size:11px; font-weight:bold;" id="staff-ce-delta-callout">-</div>
@@ -2178,7 +2179,7 @@ function renderStaffingModeler() {
         const wd = metrics.wd;
         const hypoFactors = getRoleNetDayFactors(m, wd);
         let ceCount = 0, totalRosterCe = 0, pfaCount = 0;
-        let totCeEvCap = 0, totCePsCap = 0, totPfaCap = 0;
+        let totCeEvCap = 0, totCePsCap = 0, totActualPfaPsCap = 0, totBenchPfaCap = 0;
 
         Object.keys(ROSTER).forEach(n => {
             const p = ROSTER[n];
@@ -2186,8 +2187,12 @@ function renderStaffingModeler() {
             const qPs = parseFloat(p.qPs[m]) || 0;
             const qEv = parseFloat(p.qEv[m]) || 0;
             if (p.role === 'PFA') {
-                if (qPs > 0) pfaCount++;
-                totPfaCap += (rawNet * hypoFactors.pfaScale) * pfaDailyQ;
+                if (qPs > 0) {
+                    pfaCount++;
+                    const netPfa = rawNet * hypoFactors.pfaScale;
+                    totActualPfaPsCap += netPfa * qPs;
+                    totBenchPfaCap += netPfa * pfaDailyQ;
+                }
             } else {
                 totalRosterCe++;
                 if (qEv > 0) ceCount++;
@@ -2199,7 +2204,7 @@ function renderStaffingModeler() {
 
         const avgCeEvCap = ceCount > 0 ? (totCeEvCap / ceCount) : (wd * 3);
         const avgCePsCap = ceCount > 0 ? (totCePsCap / ceCount) : (wd * 4);
-        const avgPfaCap = pfaCount > 0 ? (totPfaCap / pfaCount) : (wd * pfaDailyQ);
+        const avgPfaCap = pfaCount > 0 ? (totBenchPfaCap / pfaCount) : (wd * pfaDailyQ);
 
         let evDem = metrics.evDem;
         if (activeDemandMode === 'cohort') {
@@ -2212,14 +2217,29 @@ function renderStaffingModeler() {
         const reqPfa = avgPfaCap > 0 ? Math.max(pfaBenchDem, pfaOverflowDem) / avgPfaCap : 0;
         const pfaDelta = reqPfa - pfaCount;
 
-        const remPsAfterPfa = Math.max(0, metrics.psDem - (pfaCount * avgPfaCap));
+        // Option 2: Track Eval-Only Need alongside Combined PS + Eval Need using actual active PFA supply
+        const remPsAfterPfa = Math.max(0, metrics.psDem - totActualPfaPsCap);
+        const ceEvUtilPct = totCeEvCap > 0 ? (evDem / totCeEvCap) * 100 : (evDem > 0 ? 100 : 0);
+        const cePsUtilPct = totCePsCap > 0 ? (remPsAfterPfa / totCePsCap) * 100 : (remPsAfterPfa > 0 ? 100 : 0);
+
         const reqCeEv = avgCeEvCap > 0 ? evDem / (avgCeEvCap * targetCeUtil) : 0;
-        const reqCe = reqCeEv;
-        const ceDelta = reqCe - ceCount;
+        const reqCePs = avgCePsCap > 0 ? remPsAfterPfa / (avgCePsCap * targetCeUtil) : 0;
+        const reqCeCombined = Math.max(reqCeEv, reqCePs);
+        const isPsConstrained = reqCePs > (reqCeEv + 0.05);
+
+        const ceDeltaEval = reqCeEv - ceCount;
+        const ceDelta = reqCeCombined - ceCount;
+        const pfasToRelievePs = (avgPfaCap > 0 && reqCePs > ceCount)
+            ? Math.ceil(Math.max(0, remPsAfterPfa - (totCePsCap * targetCeUtil)) / avgPfaCap)
+            : 0;
         const nonProdCe = Math.max(0, totalRosterCe - ceCount);
 
         if (idx === activeMonthIdx) {
-            activeSummary = { m, evDem, avgCeEvCap, reqCe, ceCount, totalRosterCe, ceDelta, pfaBenchDem, avgPfaCap, reqPfa, pfaCount, pfaDelta };
+            activeSummary = {
+                m, evDem, avgCeEvCap, reqCeEv, reqCeCombined, isPsConstrained,
+                ceEvUtilPct, cePsUtilPct, ceCount, totalRosterCe, ceDelta, ceDeltaEval,
+                pfasToRelievePs, pfaBenchDem, avgPfaCap, reqPfa, pfaCount, pfaDelta
+            };
         }
         if (!firstDeficitMonth && (ceDelta > 0.4 || pfaDelta > 0.4) && idx >= activeMonthIdx) {
             firstDeficitMonth = { m, ceDelta, pfaDelta };
@@ -2231,7 +2251,9 @@ function renderStaffingModeler() {
         const pfaDeltaHtml = `<span class="gap-pill ${pfaPillCls}">${pfaDelta > 0 ? '+' : ''}${pfaDelta.toFixed(1)}</span>`;
 
         let actionHtml = '';
-        if (ceDelta > 0.4 && pfaDelta > 0.4) {
+        if (ceDelta > 0.4 && isPsConstrained && ceDeltaEval <= 0.4) {
+            actionHtml = `<span style="color:#fde047; font-weight:700;">⚠️ PS Overflow: Add ${Math.max(1, pfasToRelievePs)} PFA${pfasToRelievePs > 1 ? 's' : ''} (or +${Math.ceil(ceDelta)} CEs)</span>`;
+        } else if (ceDelta > 0.4 && pfaDelta > 0.4) {
             actionHtml = `<span style="color:#fca5a5; font-weight:700;">🚨 Hire ${Math.ceil(ceDelta)} CEs & ${Math.ceil(pfaDelta)} PFAs</span>`;
         } else if (ceDelta > 0.4) {
             actionHtml = `<span style="color:#fca5a5; font-weight:700;">🚨 Hire ${Math.ceil(ceDelta)} CEs</span>`;
@@ -2250,7 +2272,7 @@ function renderStaffingModeler() {
             <td style="text-align:center; color:#94a3b8;">${Math.round(pfaBenchPct * 100)}%</td>
             <td style="text-align:center; white-space:nowrap;"><strong>${fmt(evDem)} Evals</strong> <span style="font-size:8.5px; color:#64748b;">(${fmt(remPsAfterPfa)} rem ps)</span></td>
             <td style="text-align:center;"><strong>${ceCount}</strong> <span style="font-size:8.5px; color:#64748b;">(+${nonProdCe})</span></td>
-            <td style="text-align:center; color:#cbd5e1; font-weight:700;">${reqCe.toFixed(1)}</td>
+            <td style="text-align:center; color:#cbd5e1; font-weight:700;">${reqCeCombined.toFixed(1)}${isPsConstrained ? ` <span style="font-size:8px; color:#94a3b8; font-weight:normal;">(${reqCeEv.toFixed(1)} EV)</span>` : ''}</td>
             <td style="text-align:center;">${ceDeltaHtml}</td>
             <td style="text-align:center; color:#cbd5e1;">${fmt(pfaBenchDem)}</td>
             <td style="text-align:center;">${pfaCount}</td>
@@ -2266,11 +2288,23 @@ function renderStaffingModeler() {
         document.getElementById('staff-lbl-month-ce').innerText = activeSummary.m.split('_')[0].toUpperCase();
         document.getElementById('staff-ce-demand').innerText = `${fmt(activeSummary.evDem)} Schedulable Evals`;
         document.getElementById('staff-ce-avg-cap').innerText = `${Math.round(activeSummary.avgCeEvCap)} Evals / Producing CE`;
-        document.getElementById('staff-ce-req').innerText = activeSummary.reqCe.toFixed(1);
+        document.getElementById('staff-ce-req').innerText = activeSummary.reqCeEv.toFixed(1);
+        document.getElementById('staff-ce-ev-util-tag').innerText = `(${activeSummary.ceEvUtilPct.toFixed(0)}% Eval Util)`;
+        document.getElementById('staff-ce-req-comb').innerText = activeSummary.reqCeCombined.toFixed(1);
+        document.getElementById('staff-ce-ps-util-tag').innerText = `(w/ ${activeSummary.pfaCount} PFAs · ${activeSummary.cePsUtilPct.toFixed(0)}% PS Util)`;
         document.getElementById('staff-ce-act').innerText = `${activeSummary.ceCount} Producing (${activeSummary.totalRosterCe} Total)`;
-        document.getElementById('staff-ce-delta-callout').innerHTML = activeSummary.ceDelta > 0.4
-            ? `<span style="color:#fca5a5;">⚠️ Hiring Gap: +${activeSummary.ceDelta.toFixed(1)} CE FTEs needed for 87% target</span>`
-            : `<span style="color:#93c5fd;">ℹ️ Surplus Buffer: ${Math.abs(activeSummary.ceDelta).toFixed(1)} FTEs above 87% target</span>`;
+
+        if (activeSummary.ceDelta > 0.4 && activeSummary.isPsConstrained && activeSummary.ceDeltaEval <= 0.4) {
+            const pfaHint = activeSummary.pfasToRelievePs > 0
+                ? ` unless ${activeSummary.pfasToRelievePs} PFA${activeSummary.pfasToRelievePs > 1 ? 's' : ''} added`
+                : '';
+            document.getElementById('staff-ce-delta-callout').innerHTML = `<span style="color:#fde047;">⚠️ Constrained by PS Overflow: +${activeSummary.ceDelta.toFixed(1)} CEs needed${pfaHint}</span>`;
+        } else if (activeSummary.ceDelta > 0.4) {
+            document.getElementById('staff-ce-delta-callout').innerHTML = `<span style="color:#fca5a5;">⚠️ Hiring Gap: +${activeSummary.ceDelta.toFixed(1)} CE FTEs needed for 87% target</span>`;
+        } else {
+            const evalBufNote = activeSummary.isPsConstrained ? ` (${Math.abs(activeSummary.ceDeltaEval).toFixed(1)} Eval-only)` : '';
+            document.getElementById('staff-ce-delta-callout').innerHTML = `<span style="color:#93c5fd;">ℹ️ Surplus Buffer: ${Math.abs(activeSummary.ceDelta).toFixed(1)} FTEs above 87% target${evalBufNote}</span>`;
+        }
 
         document.getElementById('staff-pfa-demand').innerText = `${fmt(activeSummary.pfaBenchDem)} PS (${Math.round(pfaBenchPct * 100)}% Target)`;
         document.getElementById('staff-pfa-avg-cap').innerText = `${Math.round(activeSummary.avgPfaCap)} PS / PFA`;
@@ -2281,7 +2315,7 @@ function renderStaffingModeler() {
             : `<span style="color:#86efac;">✅ PFA Capacity Adequate (${Math.abs(activeSummary.pfaDelta).toFixed(1)} Surplus)</span>`;
 
         document.getElementById('staffing-header-pills').innerHTML = `
-            <span class="staff-pill ${activeSummary.ceDelta > 0.4 ? 'staff-pill-alert' : 'staff-pill-ok'}">CE: ${activeSummary.ceDelta > 0.4 ? '+' + activeSummary.ceDelta.toFixed(1) + ' Hire' : 'Balanced'}</span>
+            <span class="staff-pill ${activeSummary.ceDelta > 0.4 ? 'staff-pill-alert' : 'staff-pill-ok'}">CE: ${activeSummary.ceDelta > 0.4 ? (activeSummary.isPsConstrained && activeSummary.ceDeltaEval <= 0.4 ? 'PS Overflow' : '+' + activeSummary.ceDelta.toFixed(1) + ' Hire') : 'Balanced'}</span>
             <span class="staff-pill ${activeSummary.pfaDelta > 0.4 ? 'staff-pill-alert' : 'staff-pill-ok'}">PFA: ${activeSummary.pfaDelta > 0.4 ? 'Need: +' + activeSummary.pfaDelta.toFixed(1) : 'Balanced'}</span>`;
 
         const rampEl = document.getElementById('staff-ramp-notice');
