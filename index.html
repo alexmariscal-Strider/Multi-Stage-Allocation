@@ -321,16 +321,11 @@ input[type="text"] { text-align: left; padding: 4px 8px; }
                             <input type="number" id="pfa-bench-rate-inp" value="25" min="0" max="100" style="width:36px; padding:1px 2px; font-size:9.5px; font-weight:bold; color:#93c5fd;" onchange="savePfaBenchmarkRate()">
                             <span style="font-size:7.5px;">%</span>
                         </div>
-                        <div style="display:inline-flex; align-items:center; gap:2px;">
-                            <span>Quota:</span>
-                            <input type="number" id="pfa-daily-quota-inp" value="12" min="1" max="25" style="width:36px; padding:1px 2px; font-size:9.5px; font-weight:bold; color:#93c5fd;" onchange="savePfaStaffingQuota()">
-                            <span style="font-size:7.5px;">PS/d</span>
-                        </div>
                     </div>
                 </div>
                 <div style="font-size:10.5px; color:#cbd5e1; line-height:1.65;">
                     <div>• Strategic Benchmark Demand: <strong id="staff-pfa-demand" style="color:#f8fafc;">-</strong> <span style="font-size:8px; color:#64748b;">(hiring baseline)</span></div>
-                    <div>• Avg Known Capacity / PFA: <strong id="staff-pfa-avg-cap" style="color:#f8fafc;">-</strong> <span style="font-size:8px; color:#64748b;">(net PTO & days)</span></div>
+                    <div>• Avg Known Capacity / PFA: <strong id="staff-pfa-avg-cap" style="color:#f8fafc;">-</strong> <span style="font-size:8px; color:#64748b;">(active roster, net PTO)</span></div>
                     <div>• Required Headcount: <strong id="staff-pfa-req" style="color:#93c5fd;">-</strong> FTEs</div>
                     <div>• Active Staff On-Seat: <strong id="staff-pfa-act" style="color:#f8fafc;">-</strong> PFAs</div>
                 </div>
@@ -1577,7 +1572,6 @@ function syncFunnelStripInputs() {
     document.getElementById('month-conv-stamp-badge').style.display = r.isStamped ? 'inline-block' : 'none';
     document.getElementById('btn-reset-month-conv').style.display = r.isStamped ? 'inline-block' : 'none';
     document.getElementById('pfa-bench-rate-inp').value = FUNNEL.pfaRouteRate !== undefined ? FUNNEL.pfaRouteRate : 25;
-    document.getElementById('pfa-daily-quota-inp').value = FUNNEL.pfaDailyStaffQuota !== undefined ? FUNNEL.pfaDailyStaffQuota : 12;
 }
 
 function triggerUpdate() {
@@ -2167,7 +2161,7 @@ function renderCohortWaterfall(show, activeMonth, m0, m1Name, m1, m2Name, m2, m3
 function renderStaffingModeler() {
     const activeMonth = ACTIVE_TIMELINE[activeMonthIdx];
     const pfaBenchPct = (FUNNEL.pfaRouteRate !== undefined ? FUNNEL.pfaRouteRate : 25) / 100;
-    const pfaDailyQ = FUNNEL.pfaDailyStaffQuota || 12;
+    const defaultPfaDailyQ = 12;
     const targetCeUtil = 0.87;
 
     let rollingHtml = '';
@@ -2179,7 +2173,7 @@ function renderStaffingModeler() {
         const wd = metrics.wd;
         const hypoFactors = getRoleNetDayFactors(m, wd);
         let ceCount = 0, totalRosterCe = 0, pfaCount = 0;
-        let totCeEvCap = 0, totCePsCap = 0, totActualPfaPsCap = 0, totBenchPfaCap = 0;
+        let totCeEvCap = 0, totCePsCap = 0, totActualPfaPsCap = 0;
 
         Object.keys(ROSTER).forEach(n => {
             const p = ROSTER[n];
@@ -2191,7 +2185,6 @@ function renderStaffingModeler() {
                     pfaCount++;
                     const netPfa = rawNet * hypoFactors.pfaScale;
                     totActualPfaPsCap += netPfa * qPs;
-                    totBenchPfaCap += netPfa * pfaDailyQ;
                 }
             } else {
                 totalRosterCe++;
@@ -2204,7 +2197,7 @@ function renderStaffingModeler() {
 
         const avgCeEvCap = ceCount > 0 ? (totCeEvCap / ceCount) : (wd * 3);
         const avgCePsCap = ceCount > 0 ? (totCePsCap / ceCount) : (wd * 4);
-        const avgPfaCap = pfaCount > 0 ? (totBenchPfaCap / pfaCount) : (wd * pfaDailyQ);
+        const avgPfaCap = pfaCount > 0 ? (totActualPfaPsCap / pfaCount) : (wd * defaultPfaDailyQ);
 
         let evDem = metrics.evDem;
         if (activeDemandMode === 'cohort') {
@@ -2307,7 +2300,7 @@ function renderStaffingModeler() {
         }
 
         document.getElementById('staff-pfa-demand').innerText = `${fmt(activeSummary.pfaBenchDem)} PS (${Math.round(pfaBenchPct * 100)}% Target)`;
-        document.getElementById('staff-pfa-avg-cap').innerText = `${Math.round(activeSummary.avgPfaCap)} PS / PFA`;
+        document.getElementById('staff-pfa-avg-cap').innerText = `${Math.round(activeSummary.avgPfaCap)} PS / PFA${activeSummary.pfaCount === 0 ? ' (12/d default)' : ''}`;
         document.getElementById('staff-pfa-req').innerText = activeSummary.reqPfa.toFixed(1);
         document.getElementById('staff-pfa-act').innerText = `${activeSummary.pfaCount} PFAs`;
         document.getElementById('staff-pfa-delta-callout').innerHTML = activeSummary.pfaDelta > 0.4
