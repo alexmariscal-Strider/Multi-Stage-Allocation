@@ -699,11 +699,11 @@ input[type="text"] { text-align: left; padding: 4px 8px; }
         </div>
         <div style="display: flex; flex-direction: column; gap: 16px;">
             <div style="background: #0f172a; border: 1px solid #374151; border-radius: 6px; padding: 12px;">
-                <div style="display:flex; justify-content: space-between; align-items: flex-end; margin-bottom: 8px;"><h2 style="margin:0; border:none; padding:0; font-size: 10px; color:#93c5fd;">Accepted App Projections</h2><span style="font-size: 9px; color: #64748b;"><strong>CTRL+V</strong> from Sheets/Excel supported</span></div>
+                <div style="display:flex; justify-content: space-between; align-items: flex-end; margin-bottom: 8px;"><h2 style="margin:0; border:none; padding:0; font-size: 10px; color:#93c5fd;">Accepted App Projections</h2><span id="apps-paste-status" style="font-size: 9px; color: #64748b;"><strong>CTRL+V</strong> from Sheets/Excel supported</span></div>
                 <div style="max-height: 320px; overflow-y: auto; overflow-x: auto; border: 1px solid #1e293b; border-radius: 4px;"><table class="compact-modal-table" id="modal-apps-entry-table" style="width: 100%;"></table></div>
             </div>
             <div style="background: #0f172a; border: 1px solid #374151; border-radius: 6px; padding: 12px;">
-                <div style="display:flex; justify-content: space-between; align-items: flex-end; margin-bottom: 8px;"><h2 style="margin:0; border:none; padding:0; font-size: 10px; color:#c4b5fd;">App → Eval Sched % Overrides</h2><span style="font-size: 9px; color: #64748b;">Leave at 0 to use Global Engine Default</span></div>
+                <div style="display:flex; justify-content: space-between; align-items: flex-end; margin-bottom: 8px;"><h2 style="margin:0; border:none; padding:0; font-size: 10px; color:#c4b5fd;">App → Eval Sched % Overrides</h2><span id="conv-paste-status" style="font-size: 9px; color: #64748b;">Leave at 0 to use Global Engine Default · <strong>CTRL+V</strong> supported</span></div>
                 <div style="max-height: 320px; overflow-y: auto; overflow-x: auto; border: 1px solid #1e293b; border-radius: 4px;"><table class="compact-modal-table" id="modal-conv-entry-table" style="width: 100%;"></table></div>
             </div>
         </div>
@@ -3662,11 +3662,109 @@ function populateGlobalModalViews() {
     document.getElementById('modal-wd-table').innerHTML = `<thead><tr><th>Metric</th>${ACTIVE_TIMELINE.map(m => `<th style="text-align:center;">${formatShortMonthTab(m)}</th>`).join('')}</tr></thead>
         <tbody><tr><td><strong>Working Days</strong></td>${ACTIVE_TIMELINE.map((m, i) => `<td style="text-align:center;"><input type="number" id="mod-wd-${i}" value="${LEDGER[m].wd || 21}"></td>`).join('')}</tr></tbody>`;
 
-    document.getElementById('modal-apps-entry-table').innerHTML = `<thead><tr><th>State</th>${ACTIVE_TIMELINE.map(m => `<th style="text-align:center;">${formatShortMonthTab(m)}</th>`).join('')}</tr></thead>
-        <tbody>${MASTER_STATES.map(s => `<tr><td><strong>${s}</strong></td>${ACTIVE_TIMELINE.map((m, i) => `<td style="text-align:center;"><input type="number" id="mod-app-${s}-${i}" value="${LEDGER[m].apps[s] || 0}"></td>`).join('')}</tr>`).join('')}</tbody>`;
+    const appsTbl = document.getElementById('modal-apps-entry-table');
+    appsTbl.innerHTML = `<thead><tr><th>State</th>${ACTIVE_TIMELINE.map(m => `<th style="text-align:center;">${formatShortMonthTab(m)}</th>`).join('')}</tr></thead>
+        <tbody>${MASTER_STATES.map((s, rIdx) => `<tr><td><strong>${s}</strong></td>${ACTIVE_TIMELINE.map((m, i) => `<td style="text-align:center;"><input type="number" id="mod-app-${s}-${i}" data-row="${rIdx}" data-col="${i}" data-state="${s}" value="${LEDGER[m].apps[s] || 0}"></td>`).join('')}</tr>`).join('')}</tbody>`;
+    appsTbl.onpaste = (e) => handleModalMatrixPaste(e, 'mod-app', 'apps-paste-status');
 
-    document.getElementById('modal-conv-entry-table').innerHTML = `<thead><tr><th>State</th>${ACTIVE_TIMELINE.map(m => `<th style="text-align:center;">${formatShortMonthTab(m)}</th>`).join('')}</tr></thead>
-        <tbody>${MASTER_STATES.map(s => `<tr><td><strong>${s}</strong></td>${ACTIVE_TIMELINE.map((m, i) => `<td style="text-align:center;"><input type="number" step="0.1" id="mod-conv-${s}-${i}" value="${LEDGER[m].conv[s] || 0}"></td>`).join('')}</tr>`).join('')}</tbody>`;
+    const convTbl = document.getElementById('modal-conv-entry-table');
+    convTbl.innerHTML = `<thead><tr><th>State</th>${ACTIVE_TIMELINE.map(m => `<th style="text-align:center;">${formatShortMonthTab(m)}</th>`).join('')}</tr></thead>
+        <tbody>${MASTER_STATES.map((s, rIdx) => `<tr><td><strong>${s}</strong></td>${ACTIVE_TIMELINE.map((m, i) => `<td style="text-align:center;"><input type="number" step="0.1" id="mod-conv-${s}-${i}" data-row="${rIdx}" data-col="${i}" data-state="${s}" value="${LEDGER[m].conv[s] || 0}"></td>`).join('')}</tr>`).join('')}</tbody>`;
+    convTbl.onpaste = (e) => handleModalMatrixPaste(e, 'mod-conv', 'conv-paste-status');
+
+    const appsStat = document.getElementById('apps-paste-status');
+    if (appsStat) { appsStat.style.color = '#64748b'; appsStat.innerHTML = '<strong>CTRL+V</strong> from Sheets/Excel supported'; }
+    const convStat = document.getElementById('conv-paste-status');
+    if (convStat) { convStat.style.color = '#64748b'; convStat.innerHTML = 'Leave at 0 to use Global Engine Default · <strong>CTRL+V</strong> supported'; }
+}
+
+function handleModalMatrixPaste(e, prefix, statusId) {
+    const target = e.target;
+    if (!target || target.tagName !== 'INPUT') return;
+    const raw = (e.clipboardData || window.clipboardData)?.getData('text/plain') || '';
+    if (!raw.includes('\t') && !raw.includes('\n') && !raw.includes('\r')) return;
+
+    e.preventDefault();
+
+    const rawLines = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    while (rawLines.length > 0 && rawLines[rawLines.length - 1].trim() === '') rawLines.pop();
+    if (rawLines.length === 0) return;
+
+    const grid = rawLines.map(line => line.split('\t'));
+    const parseNum = (val) => {
+        const cleaned = String(val || '').replace(/[$,%\s,]/g, '').trim();
+        if (cleaned === '' || cleaned === '-' || cleaned === '—') return null;
+        const num = parseFloat(cleaned);
+        return isNaN(num) ? null : num;
+    };
+
+    // Auto-skip a copied header row (e.g. "State | Jan '27 | Feb '27...") if all non-empty cells are non-numeric
+    if (grid.length > 1) {
+        const nonEmptyHeaderCells = grid[0].filter(c => String(c || '').trim() !== '');
+        const hasAnyNumeric = nonEmptyHeaderCells.some(c => parseNum(c) !== null);
+        if (nonEmptyHeaderCells.length > 0 && !hasAnyNumeric) {
+            grid.shift();
+        }
+    }
+
+    const startRow = parseInt(target.dataset.row, 10) || 0;
+    const startCol = parseInt(target.dataset.col, 10) || 0;
+
+    // Detect if Column 0 contains State codes/names (e.g. "CA", "New York") so rows match regardless of sort order
+    let stateCodeHits = 0;
+    grid.forEach(row => {
+        if (row.length >= 2) {
+            const st = normalizeStateCode(row[0]);
+            if (st && MASTER_STATES.includes(st)) stateCodeHits++;
+        }
+    });
+    const isStateKeyed = stateCodeHits >= Math.max(1, Math.ceil(grid.length * 0.5));
+
+    let cellsUpdated = 0;
+    const touchedRows = new Set();
+
+    grid.forEach((row, rOffset) => {
+        let targetState = null;
+        let dataStartIdx = 0;
+
+        if (isStateKeyed) {
+            const st = normalizeStateCode(row[0]);
+            if (!st || !MASTER_STATES.includes(st)) return;
+            targetState = st;
+            dataStartIdx = 1;
+        } else {
+            const rIdx = startRow + rOffset;
+            if (rIdx >= MASTER_STATES.length) return;
+            targetState = MASTER_STATES[rIdx];
+            dataStartIdx = 0;
+        }
+
+        for (let c = dataStartIdx; c < row.length; c++) {
+            const colIdx = startCol + (c - dataStartIdx);
+            if (colIdx >= ACTIVE_TIMELINE.length) break;
+            const num = parseNum(row[c]);
+            if (num === null) continue;
+            const el = document.getElementById(`${prefix}-${targetState}-${colIdx}`);
+            if (el) {
+                el.value = num;
+                el.style.borderColor = '#10b981';
+                setTimeout(() => { el.style.borderColor = ''; }, 1200);
+                cellsUpdated++;
+                touchedRows.add(targetState);
+            }
+        }
+    });
+
+    const statEl = document.getElementById(statusId);
+    if (statEl) {
+        if (cellsUpdated > 0) {
+            statEl.style.color = '#86efac';
+            statEl.innerHTML = `✅ Pasted <strong>${cellsUpdated}</strong> cells across <strong>${touchedRows.size}</strong> states${isStateKeyed ? ' (auto-matched by state)' : ''} — click <strong>COMMIT &amp; RECALCULATE</strong>`;
+        } else {
+            statEl.style.color = '#fca5a5';
+            statEl.innerHTML = `⚠️ No numeric cells detected in pasted range`;
+        }
+    }
 }
 
 function addNewTerritoryState() {
